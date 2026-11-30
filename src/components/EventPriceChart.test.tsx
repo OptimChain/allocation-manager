@@ -73,6 +73,9 @@ const EVENTS: StopRiskEvent[] = [
 ];
 
 describe('EventPriceChart target overlay', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-10-19T20:00:00Z'), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] }));
+  afterEach(() => jest.useRealTimers());
+
   it('draws NBIS sit, held 220/230C strikes, and BEs with DTE on the chart', async () => {
     const now = Date.now();
     render(

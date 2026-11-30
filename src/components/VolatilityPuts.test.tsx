@@ -108,8 +108,13 @@ const SNAPSHOT: StopRiskSnapshot = {
 
 describe('VolatilityPuts', () => {
   // The chart's 1D window is relative to now; pin it just after the fixture events.
-  beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-14T23:00:00Z')));
-  afterEach(() => jest.restoreAllMocks());
+  beforeEach(() =>
+    jest.useFakeTimers({
+      now: new Date('2026-10-14T23:00:00Z'),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'],
+    }),
+  );
+  afterEach(() => jest.useRealTimers());
 
   it('renders MU/NBIS coverage, the engine event feed, and event tags on the price chart', () => {
     const ticks = { NBIS: [{ symbol: 'NBIS', price: 179, ts: '2026-10-14T22:40:00Z' }] };

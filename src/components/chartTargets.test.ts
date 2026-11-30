@@ -6,10 +6,14 @@ import {
   dteDays,
   uniqueExpiryMarkers,
   furthestExpiryTs,
+  isExpired,
   HELD_DEFAULTS,
   BOUNCE_TICKETS,
   SPREAD_TICKETS,
 } from './chartTargets';
+
+const OCT19 = new Date('2026-10-19T20:00:00Z');
+const NOV30 = new Date('2026-11-30T20:00:00Z');
 
 describe('overlayTargets', () => {
   it('sits NBIS and overlays the six held calls as strikes plus breakevens', () => {
@@ -18,6 +22,7 @@ describe('overlayTargets', () => {
       stopPrice: 159.7,
       held: HELD_DEFAULTS,
       proposed: BOUNCE_TICKETS,
+      asOf: OCT19,
     });
 
     expect(rows.find((r) => r.kind === 'sit')?.label).toMatch(/sit/i);
@@ -36,13 +41,13 @@ describe('overlayTargets', () => {
   });
 
   it('proposes the 0.22Δ Nov 20 calls on MU / AVGO / NET and does not sit them', () => {
-    const mu = overlayTargets({ symbol: 'MU', proposed: BOUNCE_TICKETS });
+    const mu = overlayTargets({ symbol: 'MU', proposed: BOUNCE_TICKETS, asOf: OCT19 });
     expect(mu.find((r) => r.kind === 'proposed')?.price).toBe(1050);
     expect(mu.find((r) => r.kind === 'proposed')?.label).toMatch(/1050C/);
     expect(mu.some((r) => r.kind === 'sit')).toBe(false);
 
-    expect(overlayTargets({ symbol: 'AVGO', proposed: BOUNCE_TICKETS }).find((r) => r.kind === 'proposed')?.price).toBe(380);
-    expect(overlayTargets({ symbol: 'NET', proposed: BOUNCE_TICKETS }).find((r) => r.kind === 'proposed')?.price).toBe(370);
+    expect(overlayTargets({ symbol: 'AVGO', proposed: BOUNCE_TICKETS, asOf: OCT19 }).find((r) => r.kind === 'proposed')?.price).toBe(380);
+    expect(overlayTargets({ symbol: 'NET', proposed: BOUNCE_TICKETS, asOf: OCT19 }).find((r) => r.kind === 'proposed')?.price).toBe(370);
   });
 
   it('draws held/proposed strikes and breakevens with DTE even when they sit above the tape', () => {
@@ -82,7 +87,7 @@ describe('overlayTargets', () => {
     expect(spreadDebit(5.64, 2.82)).toBe(2.76);
     expect(spreadDebit(1.33, 0.97)).toBe(0.35);
 
-    const mu = overlayTargets({ symbol: 'MU', proposed: BOUNCE_TICKETS, spreads: SPREAD_TICKETS });
+    const mu = overlayTargets({ symbol: 'MU', proposed: BOUNCE_TICKETS, spreads: SPREAD_TICKETS, asOf: OCT19 });
     expect(mu.find((r) => r.kind === 'proposed')?.price).toBe(1050);
     const muSpread = mu.find((r) => r.kind === 'spread' && r.price === 1050);
     expect(muSpread?.label).toMatch(/1050\/1100C/);
@@ -90,15 +95,24 @@ describe('overlayTargets', () => {
     expect(mu.find((r) => r.kind === 'breakeven' && r.detail?.includes('1050/1100'))?.price).toBeCloseTo(1057.7, 1);
 
     expect(
-      overlayTargets({ symbol: 'AVGO', spreads: SPREAD_TICKETS }).find((r) => r.kind === 'spread' && r.price === 380)
+      overlayTargets({ symbol: 'AVGO', spreads: SPREAD_TICKETS, asOf: OCT19 }).find((r) => r.kind === 'spread' && r.price === 380)
         ?.label,
     ).toMatch(/380\/400C/);
 
-    const smci = overlayTargets({ symbol: 'SMCI', spreads: SPREAD_TICKETS });
+    const smci = overlayTargets({ symbol: 'SMCI', spreads: SPREAD_TICKETS, asOf: OCT19 });
     expect(smci.find((r) => r.kind === 'spread' && r.price === 38)?.label).toMatch(/38\/40C/);
     expect(smci.find((r) => r.kind === 'spread')?.detail).toMatch(/0\.35/);
 
-    expect(overlayTargets({ symbol: 'NET', spreads: SPREAD_TICKETS }).some((r) => r.kind === 'spread')).toBe(false);
-    expect(overlayTargets({ symbol: 'NBIS', spreads: SPREAD_TICKETS }).some((r) => r.kind === 'spread')).toBe(false);
+    expect(overlayTargets({ symbol: 'NET', spreads: SPREAD_TICKETS, asOf: OCT19 }).some((r) => r.kind === 'spread')).toBe(false);
+    expect(overlayTargets({ symbol: 'NBIS', spreads: SPREAD_TICKETS, asOf: OCT19 }).some((r) => r.kind === 'spread')).toBe(false);
+  });
+
+  it('drops expired held, proposed, spread and sit rows but keeps the stop', () => {
+    for (const [symbol, stopPrice] of [['NBIS', 89], ['MU', 700]] as const) {
+      const rows = overlayTargets({ symbol, stopPrice, asOf: NOV30 });
+      expect(rows.map((r) => r.kind)).toEqual(['stop']);
+    }
+    expect(isExpired('2026-11-27', NOV30)).toBe(true);
+    expect(isExpired('2026-11-20', OCT19)).toBe(false);
   });
 });
