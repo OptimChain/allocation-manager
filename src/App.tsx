@@ -38,8 +38,8 @@ const NAV_ITEMS = [
   { to: '/trade', icon: TrendingUp, label: 'Trade' },
   { to: '/depth', icon: Layers, label: 'Depth' },
   { to: '/news', icon: Newspaper, label: 'News' },
-  { to: '/pnl-allocation', icon: PieChart, label: 'P&L & Allocation' },
-  { to: '/ticker/NBIS', icon: Target, label: 'Ticker P&L' },
+  { to: '/pnl-allocation', icon: PieChart, label: 'P&L' },
+  { to: '/ticker/NBIS', icon: Target, label: 'Ticker' },
   { to: '/desk', icon: Radio, label: 'Desk' },
   { to: '/strategies', icon: FlaskConical, label: 'Strategies' },
   { to: '/configure', icon: Settings, label: 'Configure' },
@@ -52,24 +52,6 @@ function isNavActive(pathname: string, to: string): boolean {
   return pathname === to;
 }
 
-function NavLink({ to, children }: { to: string; children: React.ReactNode }) {
-  const location = useLocation();
-  const isActive = isNavActive(location.pathname, to);
-
-  return (
-    <Link
-      to={to}
-      className={`text-sm font-medium transition-colors pb-0.5 ${
-        isActive
-          ? 'text-gray-900 dark:text-white border-b border-gray-900 dark:border-white'
-          : 'text-gray-400 dark:text-zinc-500 hover:text-gray-700 dark:hover:text-zinc-300'
-      }`}
-    >
-      {children}
-    </Link>
-  );
-}
-
 function AppShell() {
   const { isDark, toggle, font, cycleFont } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -78,93 +60,88 @@ function AppShell() {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-black flex flex-col">
       <header className="sticky top-0 z-50 bg-white dark:bg-zinc-950 border-b border-gray-200 dark:border-zinc-900">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex items-center justify-between">
-            <Link to="/" className="flex items-center group">
-              <Bitcoin className="h-6 w-6 text-gray-900 dark:text-white" />
-              <h1 className="ml-3 text-xl font-semibold text-gray-900 dark:text-white tracking-tight">Systemmatic BTC</h1>
-            </Link>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center gap-6">
+          <Link to="/" className="flex items-center gap-2 shrink-0">
+            <Bitcoin className="h-5 w-5 text-gray-900 dark:text-white" />
+            <span className="text-base font-semibold text-gray-900 dark:text-white tracking-tight whitespace-nowrap">
+              Systemmatic BTC
+            </span>
+          </Link>
 
-            {/* Desktop nav */}
-            <nav className="hidden md:flex items-center flex-1 ml-8">
-              <div className="flex items-center space-x-2">
-                <button
-                  onClick={cycleFont}
-                  className="px-2 py-1 rounded text-xs font-medium text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-900 transition-colors"
-                  aria-label="Cycle font"
-                  title={`Font: ${font}`}
-                >
-                  {FONT_LABELS[font]}
-                </button>
-                <button
-                  onClick={toggle}
-                  className="p-1.5 rounded text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-900 transition-colors"
-                  aria-label="Toggle dark mode"
-                >
-                  {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                </button>
-              </div>
-              <div className="flex items-center space-x-8 ml-auto">
-                {NAV_ITEMS.map(({ to, icon: Icon, label }) => (
-                  <NavLink key={to} to={to}>
-                    <span className="flex items-center gap-2">
-                      <Icon className="w-4 h-4" />
-                      {label}
-                    </span>
-                  </NavLink>
-                ))}
-              </div>
-            </nav>
-
-            {/* Mobile: controls + hamburger */}
-            <div className="flex items-center gap-1 md:hidden">
-              <button
-                onClick={cycleFont}
-                className="px-2 py-1 rounded text-xs font-medium text-gray-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-900 transition-colors"
-                aria-label="Cycle font"
-              >
-                {FONT_LABELS[font]}
-              </button>
-              <button
-                onClick={toggle}
-                className="p-1.5 rounded text-gray-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-900 transition-colors"
-                aria-label="Toggle dark mode"
-              >
-                {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-              <button
-                onClick={() => setMobileOpen((o) => !o)}
-                className="p-1.5 rounded text-gray-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-900 transition-colors"
-                aria-label="Toggle menu"
-              >
-                {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Mobile dropdown nav */}
-        {mobileOpen && (
-          <div className="md:hidden border-t border-gray-100 dark:border-zinc-900 bg-white dark:bg-zinc-950">
-            {NAV_ITEMS.map(({ to, icon: Icon, label }) => {
+          <nav aria-label="Primary" className="hidden xl:flex items-center gap-5 min-w-0">
+            {NAV_ITEMS.map(({ to, label }) => {
               const isActive = isNavActive(location.pathname, to);
               return (
                 <Link
                   key={to}
                   to={to}
-                  onClick={() => setMobileOpen(false)}
-                  className={`flex items-center gap-3 px-6 py-3 text-sm font-medium transition-colors ${
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`text-sm font-medium whitespace-nowrap border-b pb-0.5 transition-colors ${
                     isActive
-                      ? 'text-gray-900 dark:text-white bg-gray-50 dark:bg-zinc-900'
-                      : 'text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-zinc-900'
+                      ? 'text-gray-900 dark:text-white border-gray-900 dark:border-white'
+                      : 'text-gray-400 dark:text-zinc-500 border-transparent hover:text-gray-700 dark:hover:text-zinc-300'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
                   {label}
                 </Link>
               );
             })}
+          </nav>
+
+          <div className="flex items-center gap-1 ml-auto shrink-0">
+            <button
+              onClick={cycleFont}
+              className="px-2 py-1 rounded text-xs font-medium text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-900 transition-colors"
+              aria-label="Cycle font"
+              title={`Font: ${font}`}
+            >
+              {FONT_LABELS[font]}
+            </button>
+            <button
+              onClick={toggle}
+              className="p-1.5 rounded text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-900 transition-colors"
+              aria-label="Toggle dark mode"
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              onClick={() => setMobileOpen((o) => !o)}
+              className="xl:hidden p-1.5 rounded text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-900 transition-colors"
+              aria-label="Toggle menu"
+              aria-expanded={mobileOpen}
+            >
+              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
+        </div>
+
+        {mobileOpen && (
+          <nav
+            aria-label="Menu"
+            className="xl:hidden border-t border-gray-100 dark:border-zinc-900 bg-white dark:bg-zinc-950"
+          >
+            <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 py-2 grid grid-cols-2 sm:grid-cols-3 gap-1">
+              {NAV_ITEMS.map(({ to, icon: Icon, label }) => {
+                const isActive = isNavActive(location.pathname, to);
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    onClick={() => setMobileOpen(false)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`flex items-center gap-3 px-3 py-3 rounded text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'text-gray-900 dark:text-white bg-gray-100 dark:bg-zinc-900'
+                        : 'text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-zinc-900'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {label}
+                  </Link>
+                );
+              })}
+            </div>
+          </nav>
         )}
       </header>
 
