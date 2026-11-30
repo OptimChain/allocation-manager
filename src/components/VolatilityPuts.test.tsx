@@ -1,6 +1,8 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import VolatilityPuts from './VolatilityPuts';
+import { tradingViewSymbol } from './TradingViewChart';
+import { ThemeProvider } from '../contexts/ThemeContext';
 import { inDateRange, type StopRiskSnapshot } from '../services/stopEventStream';
 
 jest.mock('recharts', () => {
@@ -162,6 +164,52 @@ describe('VolatilityPuts', () => {
     rerender(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="MU" onSymbolChange={onSymbolChange} />);
     expect(screen.getByRole('tab', { name: 'MU' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryAllByTestId('live-event')).toHaveLength(0);
+  });
+
+  it('embeds a TradingView frame for the selected symbol and moves it when a chip is clicked', () => {
+    const embedded = () => {
+      const src = screen.getByTitle(/TradingView chart/).getAttribute('src') as string;
+      const [base, hash] = src.split('#');
+      expect(base).toMatch(/^https:\/\/www\.tradingview-widget\.com\/embed-widget\/advanced-chart\//);
+      return JSON.parse(decodeURIComponent(hash));
+    };
+    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="MU" />);
+    expect(embedded()).toMatchObject({ symbol: 'MU', theme: 'light' });
+    fireEvent.click(screen.getByRole('tab', { name: 'NBIS' }));
+    expect(embedded().symbol).toBe('NBIS');
+    expect(screen.queryAllByTitle(/TradingView chart/)).toHaveLength(1);
+  });
+
+  it('themes the TradingView frame dark when the app is dark', () => {
+    localStorage.setItem('theme', 'dark');
+    render(
+      <ThemeProvider>
+        <VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="NBIS" onSymbolChange={() => {}} />
+      </ThemeProvider>,
+    );
+    const hash = (screen.getByTitle(/TradingView chart/).getAttribute('src') as string).split('#')[1];
+    expect(JSON.parse(decodeURIComponent(hash)).theme).toBe('dark');
+    localStorage.removeItem('theme');
+  });
+
+  it('shows the spread card before expiry and hides it once every spread has expired', () => {
+    const { unmount } = render(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="NBIS" />);
+    expect(screen.getByTestId('spread-tickets')).toBeTruthy();
+    unmount();
+
+    jest.setSystemTime(new Date('2026-11-30T20:00:00Z'));
+    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="NBIS" />);
+    expect(screen.queryByTestId('spread-tickets')).toBeNull();
+  });
+
+  it('prints coverage quantities with at most three decimals', () => {
+    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="NBIS" />);
+    expect(screen.getByTestId('coverage-NBIS').textContent).toMatch(/35 \/ 120\.126/);
+  });
+
+  it('maps desk symbols to TradingView symbols', () => {
+    expect(tradingViewSymbol('BTC')).toBe('BITSTAMP:BTCUSD');
+    expect(tradingViewSymbol('NBIS')).toBe('NBIS');
   });
 
   it('inDateRange keeps events inside inclusive local-day bounds', () => {
