@@ -1,14 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, FileText, Download, Radio } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { useStopEventStream, type PriceTicks } from '../hooks/useStopEventStream';
 import {
   DESIGNATED_SYMBOLS,
@@ -18,8 +9,9 @@ import {
   type StopRiskEvent,
   type StopRiskSnapshot,
 } from '../services/stopEventStream';
-import EventPriceChart from './EventPriceChart';
-import { BOUNCE_TICKETS, OVERLAY_SYMBOLS, SPREAD_TICKETS } from './chartTargets';
+import EventPriceChart, { chartSymbols } from './EventPriceChart';
+import TradingViewChart from './TradingViewChart';
+import { BOUNCE_TICKETS, OVERLAY_SYMBOLS, SPREAD_TICKETS, isExpired } from './chartTargets';
 
 const WHITEPAPER_URL =
   'https://raw.githubusercontent.com/IamJasonBian/allocation-gym/IamJasonBian/audit-redis-proto/docs/7/iwn_vol_analysis.pdf';
@@ -41,8 +33,20 @@ function fmtTime(iso: string | null | undefined): string {
   });
 }
 
-function NameCard({ name, focused }: { name: CoverageName; focused: boolean }) {
-  const cardRef = useRef<HTMLDivElement>(null);
+function qty(n: number): string {
+  return String(Number(n.toFixed(3)));
+}
+
+function NameCard({
+  name,
+  focused,
+  onSelect,
+}: {
+  name: CoverageName;
+  focused: boolean;
+  onSelect: () => void;
+}) {
+  const cardRef = useRef<HTMLButtonElement>(null);
   const whole = Math.floor(name.quantity);
   const uncovered = name.uncovered_qty >= 1;
   const badge = whole < 1
@@ -56,11 +60,14 @@ function NameCard({ name, focused }: { name: CoverageName; focused: boolean }) {
   }, [focused]);
 
   return (
-    <div
+    <button
+      type="button"
       ref={cardRef}
       id={`coverage-${name.symbol}`}
       data-testid={`coverage-${name.symbol}`}
-      className={`rounded-lg border p-5 ${
+      aria-pressed={focused}
+      onClick={onSelect}
+      className={`rounded-lg border p-5 w-full text-left ${
         focused
           ? 'border-gray-900 dark:border-white'
           : 'border-gray-200 dark:border-zinc-800'
@@ -71,7 +78,7 @@ function NameCard({ name, focused }: { name: CoverageName; focused: boolean }) {
           <p className="text-xs uppercase tracking-wide text-gray-400 dark:text-zinc-500">
             {name.coded_trail_percent}% coded trail
           </p>
-          <h3 className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{name.symbol}</h3>
+          <p className="text-2xl font-semibold text-gray-900 dark:text-white mt-1">{name.symbol}</p>
         </div>
         <span
           className={`text-xs font-medium px-2 py-0.5 rounded ${
@@ -83,29 +90,29 @@ function NameCard({ name, focused }: { name: CoverageName; focused: boolean }) {
           {badge}
         </span>
       </div>
-      <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+      <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
         <div>
-          <dt className="text-gray-400 dark:text-zinc-500">Mark</dt>
-          <dd className="font-medium text-gray-900 dark:text-white">{money(name.mark)}</dd>
+          <p className="text-gray-400 dark:text-zinc-500">Mark</p>
+          <p className="font-medium text-gray-900 dark:text-white">{money(name.mark)}</p>
         </div>
         <div>
-          <dt className="text-gray-400 dark:text-zinc-500">Stop</dt>
-          <dd className="font-medium text-gray-900 dark:text-white">{money(name.stop_price)}</dd>
+          <p className="text-gray-400 dark:text-zinc-500">Stop</p>
+          <p className="font-medium text-gray-900 dark:text-white">{money(name.stop_price)}</p>
         </div>
         <div>
-          <dt className="text-gray-400 dark:text-zinc-500">Covered</dt>
-          <dd className="font-medium text-gray-900 dark:text-white">
-            {name.covered_qty} / {name.quantity}
-          </dd>
+          <p className="text-gray-400 dark:text-zinc-500">Covered</p>
+          <p className="font-medium text-gray-900 dark:text-white">
+            {qty(name.covered_qty)} / {qty(name.quantity)}
+          </p>
         </div>
         <div>
-          <dt className="text-gray-400 dark:text-zinc-500">Uncovered</dt>
-          <dd className={`font-medium ${uncovered ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-            {name.uncovered_qty.toFixed(3)}
-          </dd>
+          <p className="text-gray-400 dark:text-zinc-500">Uncovered</p>
+          <p className={`font-medium ${uncovered ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+            {qty(name.uncovered_qty)}
+          </p>
         </div>
-      </dl>
-    </div>
+      </div>
+    </button>
   );
 }
 
@@ -148,70 +155,40 @@ export default function VolatilityPuts({
   snapshot: snapshotProp,
   ticks: ticksProp,
   connected: connectedProp,
-  focusSymbol,
+  symbol: symbolProp,
+  onSymbolChange,
 }: {
   snapshot?: StopRiskSnapshot;
   ticks?: PriceTicks;
   connected?: boolean;
-  focusSymbol?: string;
+  symbol?: string;
+  onSymbolChange?: (symbol: string) => void;
 }) {
   const live = useStopEventStream();
   const snapshot = snapshotProp ?? live.snapshot;
   const ticks = ticksProp ?? live.ticks;
   const connected = connectedProp ?? live.connected;
-  const focus = (focusSymbol || '').toUpperCase();
+  const [localSymbol, setLocalSymbol] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const datedEvents = inDateRange(snapshot.events, from, to);
 
-  const names = [...snapshot.names].sort((a, b) => {
-    if (focus && a.symbol === focus) return -1;
-    if (focus && b.symbol === focus) return 1;
-    return 0;
-  });
+  const names = snapshot.names;
+  const symbols = useMemo(
+    () => chartSymbols(snapshot.events, [...DESIGNATED_SYMBOLS, ...OVERLAY_SYMBOLS]),
+    [snapshot.events],
+  );
+  const symbol = (onSymbolChange ? symbolProp : localSymbol || symbolProp)?.toUpperCase() || symbols[0] || '';
+  const select = (s: string) => (onSymbolChange ? onSymbolChange(s) : setLocalSymbol(s));
 
-  const chartData = names.map((n) => ({
-    symbol: n.symbol,
-    covered: n.covered_qty,
-    uncovered: n.uncovered_qty,
-    mark: n.mark,
-    stop: n.stop_price || 0,
-  }));
+  const liveSpreads = SPREAD_TICKETS.filter((sp) => !isExpired(sp.expiry));
 
   const sortedEvents = [...datedEvents]
-    .filter((e) => !focus || !e.symbol || e.symbol.toUpperCase() === focus)
+    .filter((e) => !symbol || !e.symbol || e.symbol.toUpperCase() === symbol)
     .sort((a, b) => eventTs(b) - eventTs(a));
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6">
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-gray-100 dark:bg-zinc-800 rounded-lg">
-            <FileText className="w-6 h-6 text-gray-700 dark:text-gray-300" />
-          </div>
-          <div className="flex-1">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-              Grayscale BTC Mini-Trust &amp; IWM Put Hedging
-            </h2>
-            <p className="text-gray-500 dark:text-gray-400 mt-1 text-sm">
-              Technical Report &middot; March 4, 2026
-            </p>
-            <p className="text-gray-600 dark:text-gray-300 mt-3 text-sm leading-relaxed">
-              Intra-week volatility trading with a long-term macro viewpoint. Live desk below
-              streams MU (4%) and NBIS (6%) trailing-stop coverage from the auth-service book.
-            </p>
-            <a
-              href={WHITEPAPER_URL}
-              download="iwn_vol_analysis.pdf"
-              className="inline-flex items-center gap-2 mt-4 px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-50 dark:hover:bg-zinc-800 text-sm"
-            >
-              <Download className="w-4 h-4" />
-              Download Whitepaper
-            </a>
-          </div>
-        </div>
-      </div>
-
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Live stop desk</h2>
@@ -232,8 +209,37 @@ export default function VolatilityPuts({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {names.map((name) => (
-          <NameCard key={name.symbol} name={name} focused={focus === name.symbol} />
+          <NameCard
+            key={name.symbol}
+            name={name}
+            focused={symbol === name.symbol}
+            onSelect={() => select(name.symbol)}
+          />
         ))}
+      </div>
+
+      <div className="bg-white dark:bg-zinc-950 rounded-lg border border-gray-200 dark:border-zinc-800 p-5">
+        <div className="flex items-center justify-between gap-4 flex-wrap mb-3">
+          <h3 className="text-base font-semibold text-gray-900 dark:text-white">{symbol || '—'} price</h3>
+          <div className="flex gap-1 flex-wrap" role="tablist">
+            {symbols.map((s) => (
+              <button
+                key={s}
+                role="tab"
+                aria-selected={s === symbol}
+                onClick={() => select(s)}
+                className={`text-xs px-2 py-1 rounded border ${
+                  s === symbol
+                    ? 'border-gray-900 dark:border-white text-gray-900 dark:text-white'
+                    : 'border-gray-200 dark:border-zinc-800 text-gray-500 dark:text-zinc-400 hover:border-gray-400'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+        {symbol && <TradingViewChart symbol={symbol} />}
       </div>
 
       <div className="flex items-end gap-3 flex-wrap" role="group" aria-label="Date filter">
@@ -270,48 +276,13 @@ export default function VolatilityPuts({
         )}
       </div>
 
-      <div
-        data-testid="spread-tickets"
-        className="bg-white dark:bg-zinc-950 rounded-lg border border-gray-200 dark:border-zinc-800 p-5"
-      >
-        <h3 className="text-base font-semibold text-gray-900 dark:text-white">Other tickets — call debit spreads</h3>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-          1 lot, GFD after 9:35, recipes not OCC. Long the ~0.22Δ call, short the cheap twin
-          (vol ≥ 50 both legs). NET 400C vol 36 — no spread. NBIS sits.
-        </p>
-        <ul className="mt-3 divide-y divide-gray-100 dark:divide-zinc-900">
-          {SPREAD_TICKETS.map((sp) => {
-            const naked = BOUNCE_TICKETS.find((t) => t.symbol === sp.symbol && t.action === 'place');
-            const width = sp.shortStrike - sp.longStrike;
-            const be = sp.longStrike + sp.debit;
-            const pair = `${sp.longStrike}/${sp.shortStrike}C`;
-            return (
-              <li key={`${sp.symbol}-${pair}`} className="py-2.5 flex items-baseline justify-between gap-4 text-sm">
-                <div>
-                  <span className="font-medium text-gray-900 dark:text-white">{sp.symbol}</span>
-                  <span className="text-gray-500 dark:text-zinc-400"> {pair}</span>
-                  <span className="block text-xs text-gray-400 dark:text-zinc-500 mt-0.5">
-                    width ${width} · BE {be.toFixed(2)}
-                    {naked?.limit != null ? ` · vs naked ${naked.limit.toFixed(2)}` : ' · new name'}
-                  </span>
-                </div>
-                <span className="font-medium tabular-nums text-gray-900 dark:text-white">
-                  debit {sp.debit.toFixed(2)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 min-w-0">
           <EventPriceChart
             events={datedEvents}
             ticks={ticks}
             names={snapshot.names}
-            designated={[...DESIGNATED_SYMBOLS, ...OVERLAY_SYMBOLS]}
-            focusSymbol={focus || undefined}
+            symbol={symbol}
             earnings={snapshot.earnings}
           />
         </div>
@@ -339,20 +310,58 @@ export default function VolatilityPuts({
         </div>
       </div>
 
-      <div className="bg-white dark:bg-zinc-950 rounded-lg border border-gray-200 dark:border-zinc-800 p-5">
-        <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4">Coverage</h3>
-        <div className="h-64">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-              <XAxis dataKey="symbol" stroke="#a1a1aa" fontSize={12} />
-              <YAxis stroke="#a1a1aa" fontSize={12} />
-              <Tooltip />
-              <Bar dataKey="covered" stackId="q" fill="#10b981" name="Covered" />
-              <Bar dataKey="uncovered" stackId="q" fill="#ef4444" name="Uncovered" />
-            </BarChart>
-          </ResponsiveContainer>
+      {liveSpreads.length > 0 && (
+        <div
+          data-testid="spread-tickets"
+          className="bg-white dark:bg-zinc-950 rounded-lg border border-gray-200 dark:border-zinc-800 p-5"
+        >
+          <h3 className="text-base font-semibold text-gray-900 dark:text-white">Other tickets — call debit spreads</h3>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            1 lot, GFD after 9:35, recipes not OCC. Long the ~0.22Δ call, short the cheap twin
+            (vol ≥ 50 both legs). NET 400C vol 36 — no spread. NBIS sits.
+          </p>
+          <ul className="mt-3 divide-y divide-gray-100 dark:divide-zinc-900">
+            {liveSpreads.map((sp) => {
+              const naked = BOUNCE_TICKETS.find((t) => t.symbol === sp.symbol && t.action === 'place');
+              const width = sp.shortStrike - sp.longStrike;
+              const be = sp.longStrike + sp.debit;
+              const pair = `${sp.longStrike}/${sp.shortStrike}C`;
+              return (
+                <li key={`${sp.symbol}-${pair}`} className="py-2.5 flex items-baseline justify-between gap-4 text-sm">
+                  <div>
+                    <span className="font-medium text-gray-900 dark:text-white">{sp.symbol}</span>
+                    <span className="text-gray-500 dark:text-zinc-400"> {pair}</span>
+                    <span className="block text-xs text-gray-400 dark:text-zinc-500 mt-0.5">
+                      width ${width} · BE {be.toFixed(2)}
+                      {naked?.limit != null ? ` · vs naked ${naked.limit.toFixed(2)}` : ' · new name'}
+                    </span>
+                  </div>
+                  <span className="font-medium tabular-nums text-gray-900 dark:text-white">
+                    debit {sp.debit.toFixed(2)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </div>
+      )}
+
+      <div className="flex items-center justify-between gap-4 flex-wrap rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <FileText className="w-4 h-4 text-gray-500 dark:text-gray-400 shrink-0" />
+          <span className="text-sm font-medium text-gray-900 dark:text-white">
+            Grayscale BTC Mini-Trust &amp; IWM Put Hedging
+          </span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">Technical Report &middot; March 4, 2026</span>
+        </div>
+        <a
+          href={WHITEPAPER_URL}
+          download="iwn_vol_analysis.pdf"
+          className="inline-flex items-center gap-1.5 text-sm text-gray-700 dark:text-gray-300 hover:underline"
+        >
+          <Download className="w-4 h-4" />
+          Download Whitepaper
+        </a>
       </div>
     </div>
   );

@@ -73,6 +73,9 @@ const EVENTS: StopRiskEvent[] = [
 ];
 
 describe('EventPriceChart target overlay', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-10-19T20:00:00Z'), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] }));
+  afterEach(() => jest.useRealTimers());
+
   it('draws NBIS sit, held 220/230C strikes, and BEs with DTE on the chart', async () => {
     const now = Date.now();
     render(
@@ -80,8 +83,7 @@ describe('EventPriceChart target overlay', () => {
         events={EVENTS}
         ticks={{ NBIS: [{ symbol: 'NBIS', price: 165.46, ts: new Date(now).toISOString() }] }}
         names={[NAME]}
-        designated={['NBIS']}
-        focusSymbol="NBIS"
+        symbol="NBIS"
         loadBackfill={async () => [
           { timestamp: now - 60 * 60 * 1000, price: 164 },
           { timestamp: now - 30 * 60 * 1000, price: 168 },
@@ -119,8 +121,7 @@ describe('EventPriceChart target overlay', () => {
         events={EVENTS}
         ticks={{ NBIS: [{ symbol: 'NBIS', price: 195.75, ts: new Date(now).toISOString() }] }}
         names={[{ ...NAME, mark: 195.75 }]}
-        designated={['NBIS']}
-        focusSymbol="NBIS"
+        symbol="NBIS"
         loadBackfill={async () => [
           { timestamp: now - 60 * 60 * 1000, price: 164 },
           { timestamp: now, price: 170.24 },
@@ -141,8 +142,7 @@ describe('EventPriceChart target overlay', () => {
       events: EVENTS,
       ticks: {},
       names: [NAME],
-      designated: ['NBIS'],
-      focusSymbol: 'NBIS',
+      symbol: 'NBIS',
       loadBackfill: async () => [{ timestamp: now, price: 165.46 }],
     };
     const { unmount } = render(<EventPriceChart {...props} />);

@@ -131,6 +131,10 @@ export function expiryTimestamp(expiry: string): number {
   return Date.parse(`${expiry}T20:00:00Z`);
 }
 
+export function isExpired(expiry: string, asOf = new Date()): boolean {
+  return expiryTimestamp(expiry) < asOf.getTime();
+}
+
 /** Calendar days from asOf to the listed expiry (4pm ET ≈ 20:00 UTC). */
 export function dteDays(expiry: string, asOf = new Date()): number {
   const end = expiryTimestamp(expiry);
@@ -210,9 +214,10 @@ export function overlayTargets({
     });
   }
 
+  const liveHeld = held.filter((o) => o.symbol.toUpperCase() === sym && !isExpired(o.expiry, asOf));
   const ticket = proposed.find((p) => p.symbol.toUpperCase() === sym);
   if (ticket?.action === 'sit') {
-    rows.push({
+    if (liveHeld.length > 0) rows.push({
       id: `${sym}-sit`,
       symbol: sym,
       price: null,
@@ -220,7 +225,12 @@ export function overlayTargets({
       kind: 'sit',
       detail: 'already long 6 calls',
     });
-  } else if (ticket?.action === 'place' && ticket.strike != null && ticket.right) {
+  } else if (
+    ticket?.action === 'place' &&
+    ticket.strike != null &&
+    ticket.right &&
+    !(ticket.expiry && isExpired(ticket.expiry, asOf))
+  ) {
     const dte = ticket.expiry ? dteDays(ticket.expiry, asOf) : undefined;
     const occ = occLabel(ticket.strike, ticket.right);
     rows.push(
@@ -258,7 +268,7 @@ export function overlayTargets({
   }
 
   for (const sp of spreads) {
-    if (sp.symbol.toUpperCase() !== sym) continue;
+    if (sp.symbol.toUpperCase() !== sym || isExpired(sp.expiry, asOf)) continue;
     const dte = dteDays(sp.expiry, asOf);
     const shortOcc = occLabel(sp.shortStrike, sp.right);
     const pair = `${sp.longStrike}/${sp.shortStrike}${occRight(sp.right)}`;
@@ -306,8 +316,7 @@ export function overlayTargets({
     );
   }
 
-  for (const opt of held) {
-    if (opt.symbol.toUpperCase() !== sym) continue;
+  for (const opt of liveHeld) {
     const occ = occLabel(opt.strike, opt.right);
     const dte = dteDays(opt.expiry, asOf);
     rows.push(

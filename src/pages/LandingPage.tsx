@@ -81,12 +81,6 @@ export default function LandingPage() {
           })}
         </div>
       </div>
-
-      <div className="py-6 text-center">
-        <p className="text-xs text-gray-300 dark:text-zinc-800">
-          MU and NBIS open the live stop desk
-        </p>
-      </div>
     </div>
   );
 }

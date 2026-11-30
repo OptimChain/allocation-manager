@@ -25,7 +25,13 @@ export default function StrategiesPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const activeTab: TabId = isTabId(requested) ? requested : 'underlyings';
-  const focusSymbol = params.get('symbol') || undefined;
+  const symbol = params.get('symbol') || undefined;
+
+  const setSymbol = (sym: string) => {
+    const next = new URLSearchParams(params);
+    next.set('symbol', sym);
+    setParams(next, { replace: true });
+  };
 
   const setActiveTab = (id: TabId) => {
     const next = new URLSearchParams(params);
@@ -62,7 +68,7 @@ export default function StrategiesPage() {
       {/* Tab content */}
       {activeTab === 'underlyings' && <UnderlyingsMomentum />}
       {activeTab === 'market-depth' && <MarketDepth />}
-      {activeTab === 'volatility-puts' && <VolatilityPuts focusSymbol={focusSymbol} />}
+      {activeTab === 'volatility-puts' && <VolatilityPuts symbol={symbol} onSymbolChange={setSymbol} />}
       {activeTab === 'weekend-momentum' && <WeekendMomentum />}
       {activeTab === 'weekend-gap' && <WeekendGap />}
       {activeTab === 'news-straddle' && <NewsStraddle />}
