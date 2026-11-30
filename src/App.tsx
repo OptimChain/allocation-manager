@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { Bitcoin, LayoutDashboard, GitCompare, TrendingUp, FlaskConical, Moon, Sun, Menu, X, Settings, Layers, PieChart, Newspaper, Target } from 'lucide-react';
+import { Bitcoin, LayoutDashboard, GitCompare, TrendingUp, FlaskConical, Moon, Sun, Menu, X, Settings, Layers, PieChart, Newspaper, Target, Radio } from 'lucide-react';
 import { ThemeProvider, useTheme, FontMode } from './contexts/ThemeContext';
 
 import LandingPage from './pages/LandingPage';
@@ -16,6 +16,7 @@ const ConfigurePage = lazy(() => import('./pages/ConfigurePage'));
 const MarketDepthPage = lazy(() => import('./pages/MarketDepthPage'));
 const NewsPage = lazy(() => import('./pages/NewsPage'));
 const TickerPnLPage = lazy(() => import('./pages/TickerPnLPage'));
+const DeskPage = lazy(() => import('./pages/DeskPage'));
 
 function PageFallback() {
   return (
@@ -39,13 +40,15 @@ const NAV_ITEMS = [
   { to: '/news', icon: Newspaper, label: 'News' },
   { to: '/pnl-allocation', icon: PieChart, label: 'P&L & Allocation' },
   { to: '/ticker/NBIS', icon: Target, label: 'Ticker P&L' },
+  { to: '/desk', icon: Radio, label: 'Desk' },
   { to: '/strategies', icon: FlaskConical, label: 'Strategies' },
   { to: '/configure', icon: Settings, label: 'Configure' },
 ];
 
-/** Exact match, except /ticker/* which stays active whichever ticker is open. */
+/** Exact match, except /ticker/* and /desk/* which stay active whichever symbol is open. */
 function isNavActive(pathname: string, to: string): boolean {
   if (to.startsWith('/ticker/')) return pathname.startsWith('/ticker');
+  if (to === '/desk') return pathname === '/desk' || pathname.startsWith('/desk/');
   return pathname === to;
 }
 
@@ -177,6 +180,7 @@ function AppShell() {
             <Route path="/ticker" element={<TickerPnLPage />} />
             <Route path="/ticker/:symbol" element={<TickerPnLPage />} />
             <Route path="/configure" element={<ConfigurePage />} />
+            <Route path="/desk/:symbol?" element={<DeskPage />} />
             <Route path="/strategies" element={<StrategiesPage />} />
           </Routes>
         </Suspense>

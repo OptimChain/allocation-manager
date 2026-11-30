@@ -21,13 +21,13 @@ describe('LandingPage designated names', () => {
     expect(screen.getByRole('link', { name: /nebius/i })).toBeTruthy();
   });
 
-  it('deep-links a designated name into Volatility Puts', () => {
+  it('deep-links a designated name into the desk', () => {
     renderLanding();
     expect(screen.getByRole('link', { name: /micron/i }).getAttribute('href')).toBe(
-      '/strategies?tab=volatility-puts&symbol=MU'
+      '/desk/MU'
     );
     expect(screen.getByRole('link', { name: /nebius/i }).getAttribute('href')).toBe(
-      '/strategies?tab=volatility-puts&symbol=NBIS'
+      '/desk/NBIS'
     );
   });
 });

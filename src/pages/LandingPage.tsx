@@ -21,14 +21,14 @@ const ASSETS = [
     name: 'Micron',
     detail: 'MU · 4% trail',
     icon: Cpu,
-    to: '/strategies?tab=volatility-puts&symbol=MU',
+    to: '/desk/MU',
   },
   {
     id: 'NBIS',
     name: 'Nebius',
     detail: 'NBIS · 6% trail',
     icon: Hexagon,
-    to: '/strategies?tab=volatility-puts&symbol=NBIS',
+    to: '/desk/NBIS',
   },
 ] as const;
 
