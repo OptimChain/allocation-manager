@@ -169,23 +169,18 @@ export default function EventPriceChart({
   events,
   ticks,
   names,
-  designated,
-  focusSymbol,
+  symbol,
   earnings = [],
   loadBackfill = getIntradaySeries,
 }: {
   events: StopRiskEvent[];
   ticks: Record<string, PriceTick[]>;
   names: CoverageName[];
-  designated: string[];
-  focusSymbol?: string;
+  symbol: string;
   earnings?: EarningsWindow[];
   loadBackfill?: (symbol: string) => Promise<{ timestamp: number; price: number }[]>;
 }) {
-  const symbols = useMemo(() => chartSymbols(events, designated), [events, designated]);
-  const [picked, setPicked] = useState<string | null>(null);
   const [windowKey, setWindowKey] = useState<WindowKey>('To exp');
-  const symbol = picked || (focusSymbol && symbols.includes(focusSymbol) ? focusSymbol : symbols[0]) || '';
 
   const [backfill, setBackfill] = useState<PricePoint[]>([]);
   useEffect(() => {
@@ -235,6 +230,8 @@ export default function EventPriceChart({
     () => overlayTargets({ symbol, stopPrice: stop }),
     [symbol, stop],
   );
+  const hasStrike = targets.some((t) => t.kind === 'held' || t.kind === 'proposed');
+  const hasSpread = targets.some((t) => t.kind === 'spread');
   const expiryMarks = windowKey === 'To exp' ? uniqueExpiryMarkers(targets) : [];
   const expiryEnd = windowKey === 'To exp' ? furthestExpiryTs(targets) : null;
   const tMin = xs.length ? Math.min(...xs) : Date.now() - DAY_MS;
@@ -289,24 +286,6 @@ export default function EventPriceChart({
         </div>
       </div>
 
-      <div className="flex gap-1 flex-wrap mb-3" role="tablist">
-          {symbols.map((s) => (
-            <button
-              key={s}
-              role="tab"
-              aria-selected={s === symbol}
-              onClick={() => setPicked(s)}
-              className={`text-xs px-2 py-1 rounded border ${
-                s === symbol
-                  ? 'border-gray-900 dark:border-white text-gray-900 dark:text-white'
-                  : 'border-gray-200 dark:border-zinc-800 text-gray-500 dark:text-zinc-400 hover:border-gray-400'
-              }`}
-            >
-              {s}
-            </button>
-          ))}
-      </div>
-
       <div className="flex gap-x-4 gap-y-1 flex-wrap text-xs text-gray-500 dark:text-zinc-400 mb-2">
         <span className="inline-flex items-center gap-1">
           <svg width="10" height="10"><polygon points="0,10 10,10 5,0" fill={BUY} /></svg> Buy
@@ -338,12 +317,16 @@ export default function EventPriceChart({
             <svg width="14" height="10"><line x1="0" y1="5" x2="14" y2="5" stroke={STOP} strokeWidth="2" strokeDasharray="3 2" /></svg> Trail stop
           </span>
         )}
-        <span className="inline-flex items-center gap-1">
-          <svg width="14" height="10"><line x1="0" y1="5" x2="14" y2="5" stroke={TARGET_COLOR.held} strokeWidth="2" strokeDasharray="2 2" /></svg> Held / proposed strike
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <svg width="14" height="10"><line x1="0" y1="5" x2="14" y2="5" stroke={TARGET_COLOR.spread} strokeWidth="2" strokeDasharray="2 2" /></svg> Call debit spread
-        </span>
+        {hasStrike && (
+          <span className="inline-flex items-center gap-1">
+            <svg width="14" height="10"><line x1="0" y1="5" x2="14" y2="5" stroke={TARGET_COLOR.held} strokeWidth="2" strokeDasharray="2 2" /></svg> Held / proposed strike
+          </span>
+        )}
+        {hasSpread && (
+          <span className="inline-flex items-center gap-1">
+            <svg width="14" height="10"><line x1="0" y1="5" x2="14" y2="5" stroke={TARGET_COLOR.spread} strokeWidth="2" strokeDasharray="2 2" /></svg> Call debit spread
+          </span>
+        )}
         {expiryMarks.length > 0 && (
           <span className="inline-flex items-center gap-1">
             <svg width="14" height="10"><line x1="7" y1="0" x2="7" y2="10" stroke="#a1a1aa" strokeWidth="1.5" strokeDasharray="2 2" /></svg> Expiry

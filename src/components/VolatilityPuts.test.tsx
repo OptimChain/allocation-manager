@@ -10,8 +10,6 @@ jest.mock('recharts', () => {
     ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
       <div data-testid="responsive-container">{children}</div>
     ),
-    BarChart: ({ children }: { children: React.ReactNode }) => <svg>{children}</svg>,
-    Bar: () => null,
     ComposedChart: ({ children }: { children: React.ReactNode }) => <svg>{children}</svg>,
     Line: () => null,
     Scatter: ({ data }: { data: unknown[] }) => <g data-testid="scatter" data-count={data.length} />,
@@ -118,7 +116,7 @@ describe('VolatilityPuts', () => {
 
   it('renders MU/NBIS coverage, the engine event feed, and event tags on the price chart', () => {
     const ticks = { NBIS: [{ symbol: 'NBIS', price: 179, ts: '2026-10-14T22:40:00Z' }] };
-    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={ticks} connected focusSymbol="NBIS" />);
+    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={ticks} connected symbol="NBIS" />);
     expect(screen.getByTestId('coverage-NBIS').textContent).toMatch(/partial cover/);
     expect(screen.getByTestId('coverage-NBIS').id).toBe('coverage-NBIS');
     expect(screen.getByTestId('coverage-MU').textContent).toMatch(/covered/);
@@ -129,7 +127,7 @@ describe('VolatilityPuts', () => {
   });
 
   it('date filter narrows both the event feed and the chart tags', () => {
-    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected focusSymbol="NBIS" />);
+    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="NBIS" />);
     expect(screen.getAllByTestId('live-event')).toHaveLength(2);
 
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-10-16' } });
@@ -142,13 +140,28 @@ describe('VolatilityPuts', () => {
   });
 
   it('lists call debit spreads as other tickets even when focused on NBIS', () => {
-    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected focusSymbol="NBIS" />);
+    render(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="NBIS" />);
     const sheet = screen.getByTestId('spread-tickets');
     expect(sheet.textContent).toMatch(/1050\/1100C/);
     expect(sheet.textContent).toMatch(/380\/400C/);
     expect(sheet.textContent).toMatch(/38\/40C/);
     expect(sheet.querySelectorAll('li')).toHaveLength(3);
     expect(sheet.textContent).toMatch(/NET 400C vol 36/);
+  });
+
+  it('reports a clicked symbol chip to the owner and follows the symbol it is given', () => {
+    const onSymbolChange = jest.fn();
+    const { rerender } = render(
+      <VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="nbis" onSymbolChange={onSymbolChange} />,
+    );
+    expect(screen.getByRole('tab', { name: 'NBIS' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'MU' }));
+    expect(onSymbolChange).toHaveBeenCalledWith('MU');
+    expect(screen.getByRole('tab', { name: 'NBIS' }).getAttribute('aria-selected')).toBe('true');
+
+    rerender(<VolatilityPuts snapshot={SNAPSHOT} ticks={{}} connected symbol="MU" onSymbolChange={onSymbolChange} />);
+    expect(screen.getByRole('tab', { name: 'MU' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryAllByTestId('live-event')).toHaveLength(0);
   });
 
   it('inDateRange keeps events inside inclusive local-day bounds', () => {

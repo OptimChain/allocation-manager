@@ -1,14 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, FileText, Download, Radio } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { useStopEventStream, type PriceTicks } from '../hooks/useStopEventStream';
 import {
   DESIGNATED_SYMBOLS,
@@ -18,7 +9,7 @@ import {
   type StopRiskEvent,
   type StopRiskSnapshot,
 } from '../services/stopEventStream';
-import EventPriceChart from './EventPriceChart';
+import EventPriceChart, { chartSymbols } from './EventPriceChart';
 import { BOUNCE_TICKETS, OVERLAY_SYMBOLS, SPREAD_TICKETS } from './chartTargets';
 
 const WHITEPAPER_URL =
@@ -148,38 +139,34 @@ export default function VolatilityPuts({
   snapshot: snapshotProp,
   ticks: ticksProp,
   connected: connectedProp,
-  focusSymbol,
+  symbol: symbolProp,
+  onSymbolChange,
 }: {
   snapshot?: StopRiskSnapshot;
   ticks?: PriceTicks;
   connected?: boolean;
-  focusSymbol?: string;
+  symbol?: string;
+  onSymbolChange?: (symbol: string) => void;
 }) {
   const live = useStopEventStream();
   const snapshot = snapshotProp ?? live.snapshot;
   const ticks = ticksProp ?? live.ticks;
   const connected = connectedProp ?? live.connected;
-  const focus = (focusSymbol || '').toUpperCase();
+  const [localSymbol, setLocalSymbol] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const datedEvents = inDateRange(snapshot.events, from, to);
 
-  const names = [...snapshot.names].sort((a, b) => {
-    if (focus && a.symbol === focus) return -1;
-    if (focus && b.symbol === focus) return 1;
-    return 0;
-  });
-
-  const chartData = names.map((n) => ({
-    symbol: n.symbol,
-    covered: n.covered_qty,
-    uncovered: n.uncovered_qty,
-    mark: n.mark,
-    stop: n.stop_price || 0,
-  }));
+  const names = snapshot.names;
+  const symbols = useMemo(
+    () => chartSymbols(snapshot.events, [...DESIGNATED_SYMBOLS, ...OVERLAY_SYMBOLS]),
+    [snapshot.events],
+  );
+  const symbol = (onSymbolChange ? symbolProp : symbolProp || localSymbol)?.toUpperCase() || symbols[0] || '';
+  const select = (s: string) => (onSymbolChange ? onSymbolChange(s) : setLocalSymbol(s));
 
   const sortedEvents = [...datedEvents]
-    .filter((e) => !focus || !e.symbol || e.symbol.toUpperCase() === focus)
+    .filter((e) => !symbol || !e.symbol || e.symbol.toUpperCase() === symbol)
     .sort((a, b) => eventTs(b) - eventTs(a));
 
   return (
@@ -232,7 +219,7 @@ export default function VolatilityPuts({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {names.map((name) => (
-          <NameCard key={name.symbol} name={name} focused={focus === name.symbol} />
+          <NameCard key={name.symbol} name={name} focused={symbol === name.symbol} />
         ))}
       </div>
 
@@ -306,12 +293,28 @@ export default function VolatilityPuts({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 min-w-0">
+          <div className="flex gap-1 flex-wrap mb-3" role="tablist">
+            {symbols.map((s) => (
+              <button
+                key={s}
+                role="tab"
+                aria-selected={s === symbol}
+                onClick={() => select(s)}
+                className={`text-xs px-2 py-1 rounded border ${
+                  s === symbol
+                    ? 'border-gray-900 dark:border-white text-gray-900 dark:text-white'
+                    : 'border-gray-200 dark:border-zinc-800 text-gray-500 dark:text-zinc-400 hover:border-gray-400'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
           <EventPriceChart
             events={datedEvents}
             ticks={ticks}
             names={snapshot.names}
-            designated={[...DESIGNATED_SYMBOLS, ...OVERLAY_SYMBOLS]}
-            focusSymbol={focus || undefined}
+            symbol={symbol}
             earnings={snapshot.earnings}
           />
         </div>
@@ -336,22 +339,6 @@ export default function VolatilityPuts({
               ))
             )}
           </div>
-        </div>
-      </div>
-
-      <div className="bg-white dark:bg-zinc-950 rounded-lg border border-gray-200 dark:border-zinc-800 p-5">
-        <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4">Coverage</h3>
-        <div className="h-64">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-              <XAxis dataKey="symbol" stroke="#a1a1aa" fontSize={12} />
-              <YAxis stroke="#a1a1aa" fontSize={12} />
-              <Tooltip />
-              <Bar dataKey="covered" stackId="q" fill="#10b981" name="Covered" />
-              <Bar dataKey="uncovered" stackId="q" fill="#ef4444" name="Uncovered" />
-            </BarChart>
-          </ResponsiveContainer>
         </div>
       </div>
     </div>
