@@ -1,15 +1,13 @@
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import WeekendMomentum from '../components/WeekendMomentum';
 import WeekendGap from '../components/WeekendGap';
 import NewsStraddle from '../components/NewsStraddle';
 import MarketDepth from '../components/MarketDepth';
 import UnderlyingsMomentum from '../components/UnderlyingsMomentum';
-import VolatilityPuts from '../components/VolatilityPuts';
 
 const TABS = [
   { id: 'underlyings', label: 'Underlyings' },
   { id: 'market-depth', label: 'Market Depth' },
-  { id: 'volatility-puts', label: 'Volatility Puts' },
   { id: 'weekend-momentum', label: 'Weekend Momentum' },
   { id: 'weekend-gap', label: 'Weekend Gap' },
   { id: 'news-straddle', label: 'News Straddle' },
@@ -25,18 +23,15 @@ export default function StrategiesPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const activeTab: TabId = isTabId(requested) ? requested : 'underlyings';
-  const symbol = params.get('symbol') || undefined;
 
-  const setSymbol = (sym: string) => {
-    const next = new URLSearchParams(params);
-    next.set('symbol', sym);
-    setParams(next, { replace: true });
-  };
+  if (requested === 'volatility-puts') {
+    const symbol = params.get('symbol');
+    return <Navigate replace to={symbol ? `/desk/${symbol}` : '/desk'} />;
+  }
 
   const setActiveTab = (id: TabId) => {
     const next = new URLSearchParams(params);
     next.set('tab', id);
-    if (id !== 'volatility-puts') next.delete('symbol');
     setParams(next, { replace: true });
   };
 
@@ -68,7 +63,6 @@ export default function StrategiesPage() {
       {/* Tab content */}
       {activeTab === 'underlyings' && <UnderlyingsMomentum />}
       {activeTab === 'market-depth' && <MarketDepth />}
-      {activeTab === 'volatility-puts' && <VolatilityPuts symbol={symbol} onSymbolChange={setSymbol} />}
       {activeTab === 'weekend-momentum' && <WeekendMomentum />}
       {activeTab === 'weekend-gap' && <WeekendGap />}
       {activeTab === 'news-straddle' && <NewsStraddle />}
