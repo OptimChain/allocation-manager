@@ -299,6 +299,56 @@ describe('buildOptionLedger', () => {
     expect(l.realized_pnl).toBe(200);
   });
 
+  it('counts the executed part of an order that is still working', () => {
+    // Buy 35 @ $0.75 with $1,725 collected so far: 23 contracts
+    const l = buildOptionLedger(
+      [option('debit', 0.75, '2026-11-06T19:30:00Z', {}, { state: 'partially_filled', quantity: 35, processed_premium: 1725 })],
+      'NBIS',
+    );
+    expect(l.fills).toHaveLength(1);
+    expect(l.fills[0].quantity).toBe(23);
+    expect(l.fills[0].partial).toBe(true);
+    expect(l.fills[0].cash).toBe(-1725);
+    expect(l.contracts[0].position).toBe(23);
+  });
+
+  it('ignores a working order that has executed nothing', () => {
+    const l = buildOptionLedger([option('debit', 11, '2026-10-16T14:00:00Z', {}, { state: 'confirmed', processed_premium: 0 })], 'NBIS');
+    expect(l.fills).toHaveLength(0);
+  });
+
+  it('adds contracts the broker holds that have no synced fill', () => {
+    const held = {
+      chain_symbol: 'NBIS', option_type: 'call', strike: 170, expiration: '2026-12-31', position_type: 'long',
+      quantity: 70, avg_price: 0.7, multiplier: 100, cost_basis: 4900, current_value: 1050, unrealized_pl: -3850,
+    } as OptionPosition;
+    const asOf = Date.parse('2026-12-19T04:55:00Z');
+    const l = buildOptionLedger([], 'NBIS', { today: '2026-12-18', positions: [held], asOf });
+    expect(l.fills).toHaveLength(1);
+    expect(l.fills[0]).toMatchObject({ untracked: true, side: 'BUY', quantity: 70, price: 0.7, cash: -4900, realized: null, time: asOf });
+    expect(l.fills[0].contract.label).toBe('$170 Call 12/31');
+    expect(l.untracked_contracts).toBe(70);
+    expect(l.realized_pnl).toBe(0);
+    expect(l.contracts[0].position).toBe(70);
+  });
+
+  it('closes contracts the broker no longer holds without booking P&L', () => {
+    const buy = option('debit', 11, '2026-10-16T14:00:00Z', {}, { quantity: 3, processed_premium: 3300 });
+    const l = buildOptionLedger([buy], 'NBIS', { today: '2026-10-20', positions: [] });
+    const last = l.fills[l.fills.length - 1];
+    expect(last).toMatchObject({ untracked: true, side: 'SELL', quantity: 3, cash: 0, realized: null });
+    expect(l.contracts[0].position).toBe(0);
+    expect(l.realized_pnl).toBe(0);
+  });
+
+  it('leaves a ledger that already matches the broker alone', () => {
+    const buy = option('debit', 11, '2026-10-16T14:00:00Z');
+    const held = { chain_symbol: 'NBIS', option_type: 'call', strike_price: '220.0000', expiration_date: '2026-11-27', quantity: 1, avg_price: 11, cost_basis: 1100, current_value: 1200, unrealized_pl: 100 } as OptionPosition;
+    const l = buildOptionLedger([buy], 'NBIS', { today: '2026-10-20', positions: [held] });
+    expect(l.fills).toHaveLength(1);
+    expect(l.untracked_contracts).toBe(0);
+  });
+
   it('matches broker position keys', () => {
     const l = buildOptionLedger([option('debit', 11, '2026-10-16T14:00:00Z')], 'NBIS');
     const pos = { option_type: 'call', strike_price: '220.0000', expiration_date: '2026-11-27', quantity: 1, cost_basis: 1100, current_value: 1200, unrealized_pl: 100 } as OptionPosition;
@@ -331,6 +381,26 @@ describe('analyzeOpenOrders', () => {
     expect(q.options[0].dte).toBe(42);
     expect(q.options[0].to_strike_pct).toBeCloseTo(30 / 190, 6);
     expect(q.option_premium_at_risk).toBe(1100);
+  });
+});
+
+describe('analyzeOpenOrders expiry', () => {
+  it('leaves out option orders on contracts that have expired', () => {
+    const q = analyzeOpenOrders({
+      stockOrders: [],
+      optionOrders: [
+        option('credit', 0.2, '2026-11-12T19:37:00Z', {}, { state: 'confirmed', processed_premium: 0 }),
+        option('credit', 0.3, '2026-12-17T19:37:00Z', { expiration_date: '2026-12-31' }, { state: 'confirmed', processed_premium: 0 }),
+      ],
+      symbol: 'NBIS',
+      shares: 0,
+      avgCost: 0,
+      livePrice: 100,
+      today: '2026-12-18',
+    });
+    expect(q.options).toHaveLength(1);
+    expect(q.options[0].contract.expiration).toBe('2026-12-31');
+    expect(q.expired_option_orders).toBe(1);
   });
 });
 

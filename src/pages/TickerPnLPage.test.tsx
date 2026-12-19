@@ -149,6 +149,10 @@ const SURFACE = {
 };
 
 describe('TickerPnLPage', () => {
+  // The fixtures are dated mid-October 2026; pin the clock so the queued 11/27 call hasn't expired
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-10-16T13:30:00Z'), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] }));
+  afterEach(() => jest.useRealTimers());
+
   beforeEach(() => {
     mockSnapshot.mockResolvedValue(snapshot());
     mockDbOrders.mockResolvedValue(dbOrders());

@@ -235,9 +235,12 @@ export default function TickerPnLPage() {
     }
 
     const optionPositions = optionPositionsFor(snapshot?.portfolio.options, symbol);
+    const lastSync = snapshot ? utcMs(snapshot.timestamp) : NaN;
     const optionLedger = buildOptionLedger(orders.options, symbol, {
       openContractKeys: new Set(optionPositions.map(optionPositionKey)),
       today,
+      positions: optionPositions,
+      asOf: Number.isFinite(lastSync) ? lastSync : undefined,
     });
 
     const points = buildDailyPnl(ledger, bars, { livePrice, today });
@@ -290,8 +293,26 @@ export default function TickerPnLPage() {
       warnings.push(`${shares(ledger.unmatched_quantity)} shares sold had no tracked cost basis and are left out of realized P&L (marked *).`);
     }
     if (ledger.skipped_fills > 0) warnings.push(`${ledger.skipped_fills} filled orders had no fill price and were skipped.`);
+    if (optionLedger.untracked_contracts > 0) {
+      const lastOptionUpdate = [...orders.options, ...orders.openOptions]
+        .map(o => utcMs(o.updated_at ?? o.created_at))
+        .filter(Number.isFinite)
+        .reduce((latest, at) => Math.max(latest, at), -Infinity);
+      warnings.push(`Robinhood's option positions differ from the synced option fills by ${optionLedger.untracked_contracts} contracts${
+        Number.isFinite(lastOptionUpdate) ? `; no option order has changed in the DB since ${fmtEt(lastOptionUpdate)}` : ''
+      }. The gap is shown under Option fills as "not synced" rows at Robinhood's cost basis until the option-order sync catches up.`);
+    }
+    for (const p of optionPositions) {
+      const key = optionPositionKey(p);
+      const closing = queue.options
+        .filter(q => q.contract.key === key && (q.position_effect || '').toLowerCase() === 'close')
+        .reduce((s, q) => s + q.quantity, 0);
+      const heldContracts = Math.abs(Number(p.quantity) || 0);
+      if (closing > heldContracts) {
+        warnings.push(`Working orders would close ${closing} × ${queue.options.find(q => q.contract.key === key)?.contract.label} but Robinhood holds ${heldContracts}, so some of them were already filled or cancelled and their status hasn't synced.`);
+      }
+    }
     if (errors.prices) warnings.push(`Price history is unavailable (${errors.prices}), so the daily P&L, Sharpe and VaR can't be computed.`);
-    const lastSync = snapshot ? utcMs(snapshot.timestamp) : NaN;
     if (Number.isFinite(lastSync) && Date.now() - lastSync > SYNC_STALE_MS) {
       warnings.push(`Robinhood data was last synced ${fmtEt(lastSync)} (${fmtAgo(Date.now() - lastSync)}). Fills and order changes since then aren't included. Use "Sync now" to pull them.`);
     }
@@ -459,6 +480,10 @@ export default function TickerPnLPage() {
   }
 
   const { ledger, optionLedger, risk, exposure, queue, livePrice } = model;
+  const hiddenOrders = [
+    model.staleStubs ? `${model.staleStubs} stale unconfirmed stubs hidden` : '',
+    queue.expired_option_orders ? `${queue.expired_option_orders} orders on expired contracts hidden` : '',
+  ].filter(Boolean).join(' · ');
   const winRate = model.closedTrades > 0 ? ledger.wins / model.closedTrades : null;
   const profitFactor = ledger.gross_loss > 0 ? ledger.gross_win / ledger.gross_loss : null;
   const lowSample = !risk.reliable ? `${risk.days} days, low sample` : `${risk.days} days`;
@@ -684,8 +709,8 @@ export default function TickerPnLPage() {
           queue.stock.length || queue.options.length
             ? `Buys ${formatCurrency(queue.buy_notional)} · sells ${formatCurrency(queue.sell_notional)} · ${shares(queue.shares_if_filled)} sh if all fill · option premium at risk ${formatCurrency(queue.option_premium_at_risk)}${
                 snapshot?.portfolio.equity ? ` (${((queue.option_premium_at_risk / snapshot.portfolio.equity) * 100).toFixed(2)}% of equity)` : ''
-              }${model.staleStubs ? ` · ${model.staleStubs} stale unconfirmed stubs hidden` : ''}`
-            : model.staleStubs ? `${model.staleStubs} stale unconfirmed stubs hidden` : undefined
+              }${hiddenOrders ? ` · ${hiddenOrders}` : ''}`
+            : hiddenOrders || undefined
         }
       >
         <QueuedOrdersTables queue={queue} livePrice={livePrice} optionMarket={optionMarket} />
@@ -758,7 +783,7 @@ export default function TickerPnLPage() {
 
       <Card
         title="Option fills"
-        subtitle={optionLedger.filled_count ? `${formatCurrency(optionLedger.premium_paid)} paid · ${formatCurrency(optionLedger.premium_received)} received` : undefined}
+        subtitle={optionLedger.fills.length ? `${formatCurrency(optionLedger.premium_paid)} paid · ${formatCurrency(optionLedger.premium_received)} received` : undefined}
       >
         <OptionFillsTable fills={optionLedger.fills} />
       </Card>

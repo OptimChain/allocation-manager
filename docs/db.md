@@ -109,6 +109,21 @@ The original payload is preserved in a `raw` JSONB column.
 
 Returns `data: { "stock_upserted": 3, "option_upserted": 2, "skipped": 0, "order_ids": [...] }`.
 
+Option order `price` is the limit **per share** (Robinhood's `price`: `0.91`
+for a contract that costs $91), and reads always return it that way. Rows
+stored with the per-contract figure (`91`) are converted on read: the unit is
+taken from the order's `premium` field if the writer sent one, else from the
+cash a fill moved (`processed_premium`), else from the nearest order in time
+that shows its unit. Send `premium` (Robinhood's per-contract limit) with
+unfilled orders to make the unit explicit.
+
+Send option orders again when they fill, cancel or expire, not only when they
+are placed: a row that is never re-sent stays `confirmed` and its fill never
+reaches the ledger. `snapshot-refresh` does this for every option order when it
+can reach Robinhood. Until a missed fill arrives, the Ticker page lists the
+difference between the fills and the broker's option positions as "not synced"
+rows.
+
 ### `DELETE /db-orders?order_id=<id>`
 
 Removes the order from both tables. Returns `data: { "deleted": 1, "order_id": "..." }`.

@@ -302,6 +302,14 @@ export interface OptionFill {
   realized: number | null;
   /** Synthetic close booked when a contract passed expiry with no closing order */
   expired: boolean;
+  /** Executed part of an order that is still working or was cancelled; the contract count is estimated at the limit price */
+  partial: boolean;
+  /**
+   * Not an order: an adjustment that brings the ledger to the contracts the
+   * broker reports, standing in for fills that never synced. Opens carry the
+   * broker's cost basis; closes have no known price and book no P&L.
+   */
+  untracked: boolean;
 }
 
 export interface OptionContractState {
@@ -320,9 +328,16 @@ export interface OptionLedger {
   premium_paid: number;
   premium_received: number;
   filled_count: number;
+  /** Contracts adjusted to match the broker because their fills never synced */
+  untracked_contracts: number;
 }
 
 const MULTIPLIER = 100;
+
+function contractText(type: string, strike: number | null, exp: string | null): string {
+  const expLabel = exp ? `${Number(exp.slice(5, 7))}/${Number(exp.slice(8, 10))}` : '?';
+  return `$${strike ?? '?'} ${type === 'put' ? 'Put' : 'Call'} ${expLabel}`;
+}
 
 function legOf(order: SnapshotOptionOrder) {
   return (order.legs ?? [])[0] ?? null;
@@ -335,12 +350,11 @@ function contractOf(order: SnapshotOptionOrder): OptionContract {
     const strike = Number(l.strike_price ?? l.strike);
     const exp = l.expiration_date ?? l.expiration ?? null;
     const type = (l.option_type || '').toLowerCase();
-    const expLabel = exp ? `${Number(exp.slice(5, 7))}/${Number(exp.slice(8, 10))}` : '?';
     return {
       strike: Number.isFinite(strike) ? strike : null,
       exp,
       type,
-      text: `$${Number.isFinite(strike) ? strike : '?'} ${type === 'put' ? 'Put' : 'Call'} ${expLabel}`,
+      text: contractText(type, Number.isFinite(strike) ? strike : null, exp),
     };
   };
   if (!leg) {
@@ -368,6 +382,20 @@ export function optionPremium(order: SnapshotOptionOrder): number {
   return (Number(order.price ?? 0) * Number(order.quantity ?? 1) * MULTIPLIER) || 0;
 }
 
+/**
+ * Contracts an option order has executed. A filled order executed its whole
+ * quantity; a working or cancelled order that already collected premium
+ * executed part of it, estimated as that premium at the limit price.
+ */
+function executedContracts(order: SnapshotOptionOrder): number {
+  const qty = Number(order.quantity) || 0;
+  if (order.state === 'filled') return qty;
+  const limit = Number(order.price) || 0;
+  const processed = Number(order.processed_premium) || 0;
+  if (!(limit > 0) || !(processed > 0)) return 0;
+  return Math.min(qty, Math.max(1, Math.round(processed / (limit * MULTIPLIER))));
+}
+
 /** Contract side (BUY/SELL) of an option order, from the first leg or the cash direction. */
 function optionSide(order: SnapshotOptionOrder): 'BUY' | 'SELL' {
   const legSide = (legOf(order)?.side || '').toUpperCase();
@@ -384,17 +412,20 @@ export function describeOptionOrder(order: SnapshotOptionOrder): OptionContract 
  *   tracked position past its expiration that the broker no longer holds is
  *   closed as expired worthless.
  * @param today YYYY-MM-DD (New York) used for the expiry check.
+ * @param positions Option positions the broker reports. Where they differ from
+ *   what the fills add up to, an untracked row makes up the difference.
+ * @param asOf Epoch ms the broker positions were read (dates untracked rows).
  */
 export function buildOptionLedger(
   orders: SnapshotOptionOrder[],
   symbol: string,
-  opts: { openContractKeys?: Set<string>; today?: string } = {},
+  opts: { openContractKeys?: Set<string>; today?: string; positions?: OptionPosition[]; asOf?: number } = {},
 ): OptionLedger {
   const sym = symbol.toUpperCase();
   const seen = new Set<string>();
   const filled = orders
     .filter(o => (o.chain_symbol || legOf(o)?.chain_symbol || '').toUpperCase() === sym)
-    .filter(o => o.state === 'filled')
+    .filter(o => executedContracts(o) > 0)
     .filter(o => {
       if (seen.has(o.order_id)) return false;
       seen.add(o.order_id);
@@ -405,7 +436,9 @@ export function buildOptionLedger(
     .sort((a, b) => a.time - b.time);
 
   const states = new Map<string, OptionContractState>();
-  const ledger: OptionLedger = { fills: [], contracts: [], realized_pnl: 0, premium_paid: 0, premium_received: 0, filled_count: 0 };
+  const ledger: OptionLedger = {
+    fills: [], contracts: [], realized_pnl: 0, premium_paid: 0, premium_received: 0, filled_count: 0, untracked_contracts: 0,
+  };
 
   const apply = (state: OptionContractState, signedQty: number, unitPrice: number): number => {
     // Signed average-cost: reducing trades realize against the average, a
@@ -433,9 +466,9 @@ export function buildOptionLedger(
   for (const { order, time } of filled) {
     const contract = contractOf(order);
     const side = optionSide(order);
-    const qty = Number(order.quantity) || 0;
-    if (qty <= 0) continue;
-    const premium = optionPremium(order);
+    const qty = executedContracts(order);
+    const partial = order.state !== 'filled';
+    const premium = partial ? Number(order.processed_premium) : optionPremium(order);
     const isDebit = (order.direction || '').toLowerCase() === 'debit' || (!order.direction && side === 'BUY');
     const cash = isDebit ? -premium : premium;
     if (isDebit) ledger.premium_paid += premium; else ledger.premium_received += premium;
@@ -461,7 +494,75 @@ export function buildOptionLedger(
       cash: r2(cash),
       realized: closing ? r2(realized) : null,
       expired: false,
+      partial,
+      untracked: false,
     });
+  }
+
+  // Bring each contract to what the broker holds: fills that never synced
+  // would otherwise leave held contracts out of the ledger entirely
+  if (opts.positions) {
+    const at = opts.asOf ?? Date.now();
+    const held = new Map<string, { contract: OptionContract; quantity: number; unit: number }>();
+    for (const p of optionPositionsFor(opts.positions, sym)) {
+      const quantity = Math.abs(Number(p.quantity) || 0) * ((p.position_type || '').toLowerCase() === 'short' ? -1 : 1);
+      if (quantity === 0) continue;
+      const strike = Number(p.strike_price ?? p.strike);
+      const exp = p.expiration_date ?? p.expiration ?? null;
+      const type = (p.option_type || '').toLowerCase();
+      const key = optionPositionKey(p);
+      held.set(key, {
+        contract: {
+          key, option_type: type, strike: Number.isFinite(strike) ? strike : null, expiration: exp,
+          label: contractText(type, Number.isFinite(strike) ? strike : null, exp),
+        },
+        quantity,
+        unit: (Number(p.avg_price) || 0) * (Number(p.multiplier) || MULTIPLIER),
+      });
+    }
+    const adjust = (state: OptionContractState, signedQty: number, unit: number | null) => {
+      const quantity = Math.abs(signedQty);
+      const opening = unit != null;
+      apply(state, signedQty, unit ?? state.basis / state.position);
+      const cash = unit != null ? -signedQty * unit : 0;
+      if (cash < 0) ledger.premium_paid -= cash; else ledger.premium_received += cash;
+      ledger.untracked_contracts += quantity;
+      ledger.fills.push({
+        order_id: `untracked:${opening ? 'open' : 'close'}:${state.contract.key}`,
+        time: at,
+        date: etDate(at),
+        contract: state.contract,
+        side: signedQty > 0 ? 'BUY' : 'SELL',
+        position_effect: opening ? 'open' : 'close',
+        quantity,
+        price: unit != null ? unit / MULTIPLIER : 0,
+        cash: r2(cash),
+        realized: null,
+        expired: false,
+        partial: false,
+        untracked: true,
+      });
+    };
+    for (const key of new Set([...states.keys(), ...held.keys()])) {
+      const broker = held.get(key);
+      let state = states.get(key);
+      if (!state) {
+        if (!broker) continue;
+        state = { contract: broker.contract, position: 0, basis: 0, realized: 0 };
+        states.set(key, state);
+      }
+      // A lapsed contract the broker dropped is closed by the expiry pass below
+      const exp = state.contract.expiration;
+      if (!broker && (state.contract.option_type === 'spread' || (opts.today && exp && exp < opts.today))) continue;
+      let diff = (broker?.quantity ?? 0) - state.position;
+      if (Math.abs(diff) < 1e-9) continue;
+      if (state.position !== 0 && Math.sign(diff) !== Math.sign(state.position)) {
+        const closing = Math.sign(diff) * Math.min(Math.abs(diff), Math.abs(state.position));
+        adjust(state, closing, null);
+        diff -= closing;
+      }
+      if (Math.abs(diff) >= 1e-9 && broker) adjust(state, diff, broker.unit);
+    }
   }
 
   // Expired contracts the broker no longer reports: close at zero premium
@@ -487,10 +588,12 @@ export function buildOptionLedger(
         cash: 0,
         realized: r2(state.realized - before),
         expired: true,
+        partial: false,
+        untracked: false,
       });
     }
-    ledger.fills.sort((a, b) => a.time - b.time);
   }
+  ledger.fills.sort((a, b) => a.time - b.time);
 
   ledger.contracts = [...states.values()];
   ledger.realized_pnl = r2(ledger.contracts.reduce((s, c) => s + c.realized, 0));
@@ -803,6 +906,8 @@ export interface QueueSummary {
   /** Premium at risk across working long option orders */
   option_premium_at_risk: number;
   option_premium_credit: number;
+  /** Option orders left out because their contract has expired; they can no longer fill */
+  expired_option_orders: number;
 }
 
 function daysBetween(fromDate: string, toDate: string): number {
@@ -874,10 +979,12 @@ export function analyzeOpenOrders(args: {
 
   const options: QueuedOptionOrder[] = [];
   const seenOpt = new Set<string>();
+  let expiredOptionOrders = 0;
   for (const { o, untracked } of optionRows) {
     if (seenOpt.has(o.order_id)) continue;
     seenOpt.add(o.order_id);
     const contract = contractOf(o);
+    if (contract.expiration && contract.expiration < args.today) { expiredOptionOrders++; continue; }
     const side = optionSide(o);
     const qty = Number(o.quantity) || 0;
     const limit = Number(o.price) || 0;
@@ -909,6 +1016,7 @@ export function analyzeOpenOrders(args: {
     shares_if_filled: shares,
     option_premium_at_risk: r2(options.filter(o => o.side === 'BUY').reduce((s, x) => s + x.premium, 0)),
     option_premium_credit: r2(options.filter(o => o.side === 'SELL').reduce((s, x) => s + x.premium, 0)),
+    expired_option_orders: expiredOptionOrders,
   };
 }
 
