@@ -55,7 +55,7 @@ async function handleGet(db, event) {
 
   const stockOrders  = stockRows.map(t.rowToStockOrder)
     .filter(o => !symbol || o.symbol === symbol);
-  const optionOrders = optionRows.map(t.rowToOptionOrder)
+  const optionOrders = t.rowsToOptionOrders(optionRows)
     .filter(o => !symbol || o.chain_symbol === symbol);
 
   const filledOptionOrders = optionOrders.filter(o => o.state === 'filled').map(toOptionPnlInput);

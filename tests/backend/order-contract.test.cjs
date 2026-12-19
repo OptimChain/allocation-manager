@@ -330,3 +330,60 @@ describe('cross-endpoint shape consistency', () => {
     expect(Object.keys(pnl.open_option_orders[0].legs[0]).sort()).toEqual(OPTION_LEG_KEYS);
   });
 });
+
+// ── Option limit price units ─────────────────────────────────────────────────
+
+describe('option price units', () => {
+  const order = (over) => ({
+    order_id: `u-${Math.random()}`, chain_symbol: 'NBIS', direction: 'debit', state: 'filled',
+    quantity: 1, price: 0, processed_premium: null, created_at: '2026-10-30T14:00:00Z', ...over,
+  });
+
+  it('reads the unit off the cash a fill moved', () => {
+    expect(t.optionPriceUnit(order({ quantity: 20, price: 91, processed_premium: 1820 }))).toBe('contract');
+    expect(t.optionPriceUnit(order({ quantity: 10, price: 2.86, processed_premium: 2860 }))).toBe('share');
+    // Limit $8.10, filled at $5.95: still nowhere near 100× apart
+    expect(t.optionPriceUnit(order({ quantity: 1, price: 810, processed_premium: 595 }))).toBe('contract');
+    expect(t.optionPriceUnit(order({ quantity: 1, price: 3, processed_premium: 300 }))).toBe('share');
+  });
+
+  it('trusts the per-contract premium field when the writer sent it', () => {
+    expect(t.optionPriceUnit(order({ state: 'confirmed', price: 5, premium: 500 }))).toBe('share');
+    expect(t.optionPriceUnit(order({ state: 'confirmed', price: 500, premium: 500 }))).toBe('contract');
+  });
+
+  it('has no opinion on an unfilled whole-dollar limit', () => {
+    expect(t.optionPriceUnit(order({ state: 'confirmed', price: 20 }))).toBeNull();
+    expect(t.optionPriceUnit(order({ state: 'confirmed', price: 0.2 }))).toBe('share');
+  });
+
+  it('returns per-share prices, borrowing the unit of the nearest order in time', () => {
+    const out = t.optionOrdersPerShare([
+      order({ order_id: 'old-fill', quantity: 10, price: 1.41, processed_premium: 1410, created_at: '2026-03-01T15:00:00Z' }),
+      order({ order_id: 'old-open', state: 'cancelled', price: 5, created_at: '2026-03-02T15:00:00Z' }),
+      order({ order_id: 'new-fill', quantity: 20, price: 91, processed_premium: 1820, created_at: '2026-11-02T20:48:00Z' }),
+      order({ order_id: 'new-open', state: 'confirmed', quantity: 30, price: 20, created_at: '2026-12-17T19:37:00Z' }),
+    ]);
+    const price = id => out.find(o => o.order_id === id).price;
+    expect(price('old-fill')).toBe(1.41);
+    expect(price('old-open')).toBe(5);
+    expect(price('new-fill')).toBe(0.91);
+    expect(price('new-open')).toBe(0.2);
+  });
+
+  it('leaves prices alone when nothing says they are per contract', () => {
+    const out = t.optionOrdersPerShare([order({ state: 'confirmed', price: 20 })]);
+    expect(out[0].price).toBe(20);
+  });
+
+  it('serves per-contract rows per share through db-orders', async () => {
+    await post({ option_orders: [
+      { order_id: 'f1', chain_symbol: 'NBIS', direction: 'credit', state: 'filled', quantity: 20, price: 91, processed_premium: 1820, created_at: '2026-11-02T20:48:23Z', legs: [] },
+      { order_id: 'w1', chain_symbol: 'NBIS', direction: 'credit', state: 'confirmed', quantity: 30, price: 20, created_at: '2026-12-17T19:37:46Z', legs: [] },
+    ] });
+    const data = await getAll({ symbol: 'NBIS' });
+    expect(data.historical_option_orders[0].price).toBe(0.91);
+    expect(data.open_option_orders[0].price).toBe(0.2);
+    expect(Object.keys(data.open_option_orders[0])).not.toContain('premium');
+  });
+});

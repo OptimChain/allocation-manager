@@ -780,6 +780,83 @@ function rowToStockOrder(r) {
   };
 }
 
+// ── Option limit price units ──────────────────────────────────────────────────
+// SnapshotOptionOrder.price is per share (Robinhood's convention: 0.91 for a
+// contract that costs $91). Some writers store the per-contract figure (91)
+// instead, so reads decide the unit per row and always return per share.
+
+const OPTION_MULTIPLIER = 100;
+const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b), 1);
+
+/**
+ * Unit of an option order's stored `price`, judged from the order alone.
+ *
+ * Args:
+ *   o: option order with price, quantity, state, processed_premium and,
+ *      when the writer sent it, premium (the per-contract limit).
+ *
+ * Returns:
+ *   'share', 'contract', or null when the order carries no evidence.
+ */
+function optionPriceUnit(o) {
+  const price = toNum(o.price);
+  if (!(price > 0)) return null;
+  const premium = toNum(o.premium);
+  if (premium > 0) {
+    if (near(price * OPTION_MULTIPLIER, premium)) return 'share';
+    if (near(price, premium)) return 'contract';
+  }
+  const qty = toNum(o.quantity);
+  const processed = toNum(o.processed_premium);
+  if (processed > 0 && qty > 0) {
+    // A fill never costs more than its limit by an order of magnitude, so the
+    // cash that changed hands tells the two units (100× apart) from each other.
+    const ratio = processed / (price * qty);
+    if (o.state === 'filled') return ratio >= 10 ? 'share' : 'contract';
+    if (ratio > 1.5) return 'share'; // partial fill already past the per-contract total
+  }
+  // Per-contract dollars are whole numbers; cents can only be a per-share price
+  if (!near(price, Math.round(price))) return 'share';
+  return null;
+}
+
+/**
+ * Return option orders with `price` per share.
+ *
+ * An order with no evidence of its own (an unfilled whole-dollar limit) takes
+ * the unit of the nearest-in-time order that has some, since a writer keeps
+ * one convention. With no evidence anywhere the price is left as stored.
+ */
+function optionOrdersPerShare(orders) {
+  const time = o => Date.parse(o.created_at || o.updated_at || '') || 0;
+  const units = orders.map(optionPriceUnit);
+  const known = orders
+    .map((o, i) => ({ at: time(o), unit: units[i] }))
+    .filter(k => k.unit);
+  return orders.map((o, i) => {
+    let unit = units[i];
+    if (!unit && toNum(o.price) > 0 && known.length) {
+      const at = time(o);
+      unit = known.reduce((best, k) => (Math.abs(k.at - at) < Math.abs(best.at - at) ? k : best)).unit;
+    }
+    if (unit !== 'contract') return { ...o };
+    return { ...o, price: Math.round((o.price / OPTION_MULTIPLIER) * 1e6) / 1e6 };
+  });
+}
+
+/** Option order rows → API objects, prices per share. */
+function rowsToOptionOrders(rows) {
+  // The writer's per-contract `premium` survives only in the raw payload
+  const withEvidence = rows.map(r => ({
+    ...rowToOptionOrder(r),
+    premium: toNum(safeParse(r.raw, null)?.premium),
+  }));
+  return optionOrdersPerShare(withEvidence).map(order => {
+    delete order.premium;
+    return order;
+  });
+}
+
 function rowToOptionOrder(r) {
   return {
     order_id:          r.order_id,
@@ -1144,6 +1221,9 @@ module.exports = {
   setMarketCache,
   rowToStockOrder,
   rowToOptionOrder,
+  rowsToOptionOrders,
+  optionOrdersPerShare,
+  optionPriceUnit,
   rowToBotEvent,
   rowToPosition,
   rowToOptionPosition,

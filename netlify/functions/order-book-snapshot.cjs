@@ -127,10 +127,10 @@ const ORDER_LIMIT = 1000;
  * by external tools under client-generated ids) never confirm, fill, or
  * cancel, so they stay out of the book the UI renders.
  */
-function bucketOrders(rows, toOrder) {
+function bucketOrders(orders, finish = o => o) {
   const open = [], recent = [];
-  for (const row of rows) {
-    const order = toOrder(row);
+  for (const item of orders) {
+    const order = finish(item);
     if (t.isUntrackedOrder(order)) continue;
     (t.OPEN_STATES.has(order.state) ? open : recent).push(order);
   }
@@ -171,9 +171,8 @@ async function fetchSnapshot() {
   const options   = optionRows.map(t.rowToOptionPosition);
   const account   = t.rowToAccount(accountRow);
 
-  const stockOrders  = bucketOrders(stockOrderRows, t.rowToStockOrder);
-  const optionOrders = bucketOrders(
-    optionOrderRows, r => withSynthesizedLeg(t.rowToOptionOrder(r)));
+  const stockOrders  = bucketOrders(stockOrderRows.map(t.rowToStockOrder));
+  const optionOrders = bucketOrders(t.rowsToOptionOrders(optionOrderRows), withSynthesizedLeg);
 
   // RH's own equity figure excludes options, so total the book ourselves.
   const stockValue  = positions.reduce((s, p) => s + (p.equity || 0), 0);

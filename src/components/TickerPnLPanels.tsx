@@ -370,12 +370,17 @@ export function OptionFillsTable({ fills }: { fills: OptionFill[] }) {
         <tbody>
           {rows.map(f => (
             <tr key={f.order_id} className={ROW}>
-              <td className={`${TD} text-gray-600 dark:text-gray-400`}>{f.expired ? `${fmtDate(f.date)} · expired` : fmtTime(f.time)}</td>
+              <td className={`${TD} text-gray-600 dark:text-gray-400`}>
+                {f.expired ? `${fmtDate(f.date)} · expired`
+                  : f.untracked ? `${fmtDate(f.date)} · not synced`
+                  : f.partial ? `${fmtTime(f.time)} · partial`
+                  : fmtTime(f.time)}
+              </td>
               <td className={`${TD} text-gray-900 dark:text-gray-100`}>{f.contract.label}</td>
               <td className={TD}><SideBadge side={f.side} effect={f.position_effect} /></td>
               <td className={`${TD} text-right text-gray-900 dark:text-gray-100`}>{fmtQty(f.quantity)}</td>
-              <td className={`${TD} text-right text-gray-900 dark:text-gray-100`}>{f.expired ? '—' : formatCurrency(f.price)}</td>
-              <td className={`${TD} text-right text-gray-600 dark:text-gray-400`}>{f.expired ? '—' : fmtSigned(f.cash)}</td>
+              <td className={`${TD} text-right text-gray-900 dark:text-gray-100`}>{f.expired || (f.untracked && f.cash === 0) ? '—' : formatCurrency(f.price)}</td>
+              <td className={`${TD} text-right text-gray-600 dark:text-gray-400`}>{f.expired || (f.untracked && f.cash === 0) ? '—' : fmtSigned(f.cash)}</td>
               <td className={`${TD} text-right font-medium ${getGainColor(f.realized)}`}>{f.realized != null ? fmtSigned(f.realized) : ''}</td>
             </tr>
           ))}

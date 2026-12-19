@@ -61,8 +61,7 @@ async function handleGet(db, event) {
     data[`${bucket}_orders`].push(order);
   }
 
-  for (const row of optionRows) {
-    const order = t.rowToOptionOrder(row);
+  for (const order of t.rowsToOptionOrders(optionRows)) {
     if (symbol && order.chain_symbol !== symbol) continue;
     const bucket = bucketOf(order);
     if (!scopeMatch(scope, bucket)) continue;

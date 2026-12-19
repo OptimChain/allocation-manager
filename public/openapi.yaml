@@ -633,7 +633,7 @@ components:
         direction: { type: string, enum: [debit, credit], nullable: true }
         state: { type: string, nullable: true }
         quantity: { type: number }
-        price: { type: number }
+        price: { type: number, description: Limit price per share (0.91 for a contract that costs $91) }
         processed_premium: { type: number, nullable: true }
         order_type: { type: string, nullable: true }
         opening_strategy: { type: string, nullable: true }

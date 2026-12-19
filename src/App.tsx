@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Link, Navigate, useLocation } from 'react-router-dom';
 import { Bitcoin, LayoutDashboard, GitCompare, TrendingUp, FlaskConical, Moon, Sun, Menu, X, Settings, Layers, PieChart, Newspaper, Target, Radio } from 'lucide-react';
 import { ThemeProvider, useTheme, FontMode } from './contexts/ThemeContext';
 
@@ -31,6 +31,9 @@ const FONT_LABELS: Record<FontMode, string> = {
   serif: 'Ff',
   hacker: '</>',
 };
+
+/** Where the site root lands. */
+export const HOME_PATH = '/ticker/NBIS';
 
 const NAV_ITEMS = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -205,7 +208,8 @@ export function App() {
     <ThemeProvider>
       <Router>
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          <Route path="/" element={<Navigate to={HOME_PATH} replace />} />
+          <Route path="/assets" element={<LandingPage />} />
           <Route path="/*" element={<AppShell />} />
         </Routes>
       </Router>
